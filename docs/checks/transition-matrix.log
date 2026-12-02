@@ -1,0 +1,41 @@
+# check: transition-matrix
+# description: AC2: every status pair with its outcome
+# command: <python> <repo>\scripts\transition_matrix.py
+# cwd: <repo>
+# started_at: 2026-12-02T13:41:21.765625+00:00
+# duration_seconds: 0.10
+# exit_code: 0
+# last_line: reason=given    OK action=user.reactivate delta=1
+# source: scripts/collect_evidence.py (captured from a real run)
+
+status pair matrix (actor=system_admin, reason=given)
+-----------------------------------------------
+invited   -> invited   BLOCK user.invalid_transition
+invited   -> active    OK action=user.activate delta=0
+invited   -> locked    BLOCK user.invalid_transition
+invited   -> disabled  BLOCK user.invalid_transition
+active    -> invited   BLOCK user.invalid_transition
+active    -> active    BLOCK user.invalid_transition
+active    -> locked    OK action=user.lock delta=1
+active    -> disabled  OK action=user.disable delta=1
+locked    -> invited   BLOCK user.invalid_transition
+locked    -> active    OK action=user.unlock delta=1
+locked    -> locked    BLOCK user.invalid_transition
+locked    -> disabled  OK action=user.disable delta=1
+disabled  -> invited   BLOCK user.invalid_transition
+disabled  -> active    OK action=user.reactivate delta=1
+disabled  -> locked    BLOCK user.invalid_transition
+disabled  -> disabled  BLOCK user.invalid_transition
+
+disabled -> active role gate (reason=given)
+------------------------------------------
+role=system_admin  OK action=user.reactivate delta=1
+role=org_admin     BLOCK user.transition_forbidden
+role=self          BLOCK user.transition_forbidden
+
+disabled -> active reason gate (actor=system_admin)
+-------------------------------------------------
+reason=missing  BLOCK user.reason_required
+reason=blank    BLOCK user.reason_required
+reason=given    OK action=user.reactivate delta=1
+

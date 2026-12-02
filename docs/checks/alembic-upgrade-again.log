@@ -1,0 +1,16 @@
+# check: alembic-upgrade-again
+# description: AC1 step 3: re-apply after rollback
+# command: <python> -m alembic upgrade head
+# cwd: <repo>
+# started_at: 2026-12-02T13:40:34.312374+00:00
+# duration_seconds: 5.26
+# exit_code: 0
+# last_line: INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Baseline IAM tables: users, user_sites, user_identities.
+# source: scripts/collect_evidence.py (captured from a real run)
+
+
+[stderr]
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Baseline IAM tables: users, user_sites, user_identities.
+
