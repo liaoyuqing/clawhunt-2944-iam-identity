@@ -83,7 +83,46 @@ def test_duplicate_mobile_is_rejected(session, make_user) -> None:
     make_user(mobile="13700001111")
     with pytest.raises(DuplicateAccount) as caught:
         make_user(mobile="13700001111")
-    assert caught.value.detail["constraint"] == "uq_users_mobile_hash"
+    assert caught.value.detail["constraint"] == "uq_users_org_mobile_hash"
+
+
+def test_mobile_hash_uniqueness_is_scoped_to_org(session, cipher) -> None:
+    from app.services import provision_user
+
+    org_a = uuid.uuid4()
+    org_b = uuid.uuid4()
+    provision_user(
+        session, org_id=org_a, login_name="mobile_dup_a", display_name="A",
+        mobile="13600009999", cipher=cipher,
+    )
+    with pytest.raises(DuplicateAccount) as caught:
+        with session.begin_nested():
+            provision_user(
+                session, org_id=org_a, login_name="mobile_dup_b", display_name="B",
+                mobile="13600009999", cipher=cipher,
+            )
+    assert caught.value.detail["constraint"] == "uq_users_org_mobile_hash"
+    other = provision_user(
+        session, org_id=org_b, login_name="mobile_dup_c", display_name="C",
+        mobile="13600009999", cipher=cipher,
+    )
+    session.flush()
+    assert other.org_id == org_b
+
+
+def test_updated_at_is_refreshed_by_database_trigger(session, make_user) -> None:
+    user = make_user()
+    session.flush()
+    uid = user.id
+    session.execute(text("UPDATE users SET display_name = 'first' WHERE id = :uid"), {"uid": uid})
+    first = session.execute(
+        text("SELECT updated_at FROM users WHERE id = :uid"), {"uid": uid}
+    ).scalar_one()
+    session.execute(text("UPDATE users SET display_name = 'second' WHERE id = :uid"), {"uid": uid})
+    second = session.execute(
+        text("SELECT updated_at FROM users WHERE id = :uid"), {"uid": uid}
+    ).scalar_one()
+    assert second > first
 
 
 def test_group_wide_login_name_uniqueness_spans_orgs(session, cipher) -> None:

@@ -26,7 +26,7 @@ LOGIN_NAME_PATTERN = re.compile(r"^[a-z0-9_]{4,32}$")
 
 _DUPLICATE_HINTS = {
     "uq_users_login_name": "login_name already exists in the group",
-    "uq_users_mobile_hash": "mobile number is already bound to another account",
+    "uq_users_org_mobile_hash": "mobile number is already bound to another account in this org",
 }
 
 
@@ -44,11 +44,13 @@ def provision_user(
     display_name: str,
     mobile: str,
     cipher: MobileCipher,
+    site_id: uuid.UUID | None = None,
     created_by: uuid.UUID | None = None,
     status: UserStatus | str = UserStatus.INVITED,
 ) -> User:
     account = User(
         org_id=org_id,
+        site_id=site_id,
         login_name=normalize_login_name(login_name),
         display_name=display_name,
         mobile_encrypted="",
@@ -105,6 +107,29 @@ def assign_primary_site(
         raise PrimarySiteConflict(
             "user already has an active primary site", user_id=str(user_id)
         ) from exc
+    user = session.get(User, user_id)
+    if user is not None:
+        user.site_id = site_id
+        session.flush()
+    return row
+
+
+def leave_site(
+    session: Session,
+    *,
+    user_site_id: uuid.UUID,
+    left_at: datetime | None = None,
+) -> UserSite:
+    row = session.get(UserSite, user_site_id)
+    if row is None:
+        raise LookupError("user site row not found")
+    if row.is_primary:
+        user = session.get(User, row.user_id)
+        if user is not None:
+            user.site_id = None
+        row.is_primary = False
+    row.left_at = left_at or datetime.now(timezone.utc)
+    session.flush()
     return row
 
 

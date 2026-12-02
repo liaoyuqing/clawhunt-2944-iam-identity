@@ -30,9 +30,12 @@ docs/checks/       实际运行产生的证据日志
 ## 2. 数据模型
 
 通用审计字段（三张表都有）：`id UUID`、`created_at`、`created_by`、`updated_at`、
-`deleted_at`（软删除）。业务表另带 `org_id`；会所维度只出现在 `user_sites`，
-`users` 与 `user_identities` 不冗余存放 `site_id`——员工与会所是多对多关系，
-员工的会所集合就是 `user_sites` 中未退出、未删除的行。
+`deleted_at`（软删除）。业务表统一带 `org_id` 与 `site_id`：`org_id` 是租户边界，
+`users.site_id` 是当前主会所的冗余锚点（可空，主会所变化时由服务同步），会所历史仍以
+`user_sites` 中未退出、未删除的行为准。
+
+`updated_at` 由数据库触发器 `trg_<table>_updated_at` 调 `set_updated_at()` 刷新
+（`clock_timestamp()`），纯 SQL 更新也不会留下过期时间；ORM 的 `onupdate` 作为第二道。
 
 ### 2.1 users
 
@@ -40,11 +43,12 @@ docs/checks/       实际运行产生的证据日志
 | --- | --- | --- |
 | id | UUID | 主键，默认 gen_random_uuid() |
 | org_id | UUID | 必填，所属组织 |
-| login_name | varchar(32) | 必填；`^[a-z0-9_]{4,32}$`；**全表唯一** |
+| site_id | UUID | 可空；当前主会所锚点，与 `user_sites` 的在册主会所同步 |
+| login_name | varchar(32) | 必填；`^[a-z0-9_]{4,32}$`；**集团内唯一（全表唯一）** |
 | display_name | varchar(120) | 必填 |
 | mobile_encrypted | text | 必填；Fernet 密文 |
 | mobile_key_version | integer | 必填；>= 1，记录加密所用数据密钥版本 |
-| mobile_hash | varchar(64) | 必填；HMAC-SHA256 十六进制；**唯一**，用于查重与查找 |
+| mobile_hash | varchar(64) | 必填；HMAC-SHA256 十六进制；**(org_id, mobile_hash) 唯一**，租户内查重与查找，不跨租户反查 |
 | email_encrypted | text | 可空 |
 | password_hash | varchar(255) | 可空（纯扫码登录的员工没有密码） |
 | password_changed_at | timestamptz | 可空 |
@@ -54,8 +58,8 @@ docs/checks/       实际运行产生的证据日志
 | last_login_at | timestamptz | 可空 |
 | token_version | integer | 必填，默认 0；>= 0；吊销会话用 |
 
-索引：`uq_users_login_name`（唯一）、`uq_users_mobile_hash`（唯一）、
-`ix_users_org_status (org_id, status)`。
+索引：`uq_users_login_name`（唯一，集团级）、`uq_users_org_mobile_hash`
+`(org_id, mobile_hash)`（唯一，租户内）、`ix_users_site_id`、`ix_users_org_status (org_id, status)`。
 
 ### 2.2 user_sites
 
@@ -76,6 +80,9 @@ docs/checks/       实际运行产生的证据日志
   —— 同一员工不能重复在册同一会所；退出后可重新加入（历史行保留）。
 - `ck_user_sites_primary_requires_membership`：`(NOT is_primary) OR (left_at IS NULL)`
   —— 主会所不能是已退出状态。
+
+`assign_primary_site()` 成功后同步写 `users.site_id`；`leave_site()` 关闭主会所时
+清空该锚点，保证冗余值与主会所一致。
 
 「恰好一个主会所」的完整语义：数据库保证「至多一个在册主会所」；服务层
 `assign_primary_site()` 先查后插并在并发下依靠上面的唯一索引兜底；员工重新启用时
@@ -124,7 +131,8 @@ invited → active 是首次激活，没有既有会话，因此不递增。
 - 明文只存在于内存：写库前由 `MobileCipher.seal()` 加密成 Fernet 密文写入
   `mobile_encrypted`，同时写入 `mobile_key_version`。
 - 查重与查找走 `mobile_hash = HMAC-SHA256(IAM_MOBILE_HASH_KEY, 规范化号码)`，
-  十六进制、唯一索引。规范化只去掉空格与连字符，要求 6–20 位数字。
+  十六进制、`(org_id, mobile_hash)` 唯一索引；同一租户内重复登记被拒绝，不同租户
+  互不可见。规范化只去掉空格与连字符，要求 6–20 位数字。
 - 当前 `EnvKeyProvider` 从 `IAM_MOBILE_KEY` 读单个数据密钥，明文密钥只在进程环境里。
   切换 KMS 的对接点是 `KeyProvider.key_for(version)`：实现一个新 Provider，从
   KMS 取数据密钥并本地缓存，按 `mobile_key_version` 解密历史数据；`MobileCipher`、
@@ -223,8 +231,8 @@ python scripts/collect_evidence.py
 | test_state_machine.py | pure | 合法流转、非法流转、管理员与原因守卫、动作与版本号 |
 | test_crypto.py | pure | 加密往返、密钥版本、HMAC 一致性、号码规范化 |
 | test_config.py | pure | 缺密钥即失败、版本号校验 |
-| test_models_db.py | db | 列默认值、CHECK 约束、登录名与手机号唯一 |
-| test_user_sites_db.py | db | 第二个主会所被服务层与数据库双双拒绝、退出后可替换 |
+| test_models_db.py | db | 列默认值、CHECK 约束、登录名集团级唯一、手机号租户内唯一、updated_at 触发器 |
+| test_user_sites_db.py | db | 第二个主会所被服务层与数据库双双拒绝、退出后可替换、site_id 锚点同步 |
 | test_user_identities_db.py | db | 三元组唯一、跨 provider 允许、provider 取值 |
 | test_mobile_storage_db.py | db | 明文不出现在行内、行 JSON 与全表扫描 |
 | test_api_db.py | db | 健康检查、流转成功与三类错误映射、会所列表 |

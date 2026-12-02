@@ -7,8 +7,8 @@
 | alembic-check | 0 | No new upgrade operations detected. |
 | alembic-downgrade | 0 | INFO  [alembic.runtime.migration] Running downgrade 0001 -> , Baseline IAM tables: users, user_sites, user_identities. |
 | alembic-upgrade-again | 0 | INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Baseline IAM tables: users, user_sites, user_identities. |
-| pytest-full | 0 | 98 passed in 35.82s |
-| pytest-offline | 0 | 64 passed, 34 deselected in 0.58s |
+| pytest-full | 0 | 100 passed in 39.05s |
+| pytest-offline | 0 | 64 passed, 36 deselected in 0.83s |
 | ac4-probe | 0 | RESULT: PASS |
 | transition-matrix | 0 | reason=given    OK action=user.reactivate delta=1 |
 | schema-report | 0 | uq_user_identities_external: UNIQUE (provider, corp_id, external_user_id) |

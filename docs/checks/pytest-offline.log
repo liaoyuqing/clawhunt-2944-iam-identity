@@ -2,12 +2,12 @@
 # description: pure-function subset, no database
 # command: <python> -m pytest -o addopts= -q -p no:cacheprovider -p no:asyncio -m not db tests
 # cwd: <repo>
-# started_at: 2026-12-02T13:41:16.719679+00:00
-# duration_seconds: 1.86
+# started_at: 2026-12-02T14:00:14.635687+00:00
+# duration_seconds: 2.14
 # exit_code: 0
-# last_line: 64 passed, 34 deselected in 0.58s
+# last_line: 64 passed, 36 deselected in 0.83s
 # source: scripts/collect_evidence.py (captured from a real run)
 
 ................................................................         [100%]
-64 passed, 34 deselected in 0.58s
+64 passed, 36 deselected in 0.83s
 

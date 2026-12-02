@@ -59,6 +59,7 @@ class User(AuditMixin, Base):
     __tablename__ = "users"
 
     org_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    site_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     login_name: Mapped[str] = mapped_column(String(32), nullable=False)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     mobile_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
@@ -83,7 +84,8 @@ class User(AuditMixin, Base):
             "status IN ('invited', 'active', 'locked', 'disabled')", name="status_known"
         ),
         Index("uq_users_login_name", "login_name", unique=True),
-        Index("uq_users_mobile_hash", "mobile_hash", unique=True),
+        Index("uq_users_org_mobile_hash", "org_id", "mobile_hash", unique=True),
+        Index("ix_users_site_id", "site_id"),
         Index("ix_users_org_status", "org_id", "status"),
     )
 

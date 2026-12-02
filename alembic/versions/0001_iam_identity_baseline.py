@@ -23,6 +23,7 @@ def upgrade() -> None:
         "users",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("org_id", sa.Uuid(), nullable=False),
+        sa.Column("site_id", sa.Uuid(), nullable=True),
         sa.Column("login_name", sa.String(length=32), nullable=False),
         sa.Column("display_name", sa.String(length=120), nullable=False),
         sa.Column("mobile_encrypted", sa.Text(), nullable=False),
@@ -49,7 +50,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name="pk_users"),
     )
     op.create_index("uq_users_login_name", "users", ["login_name"], unique=True)
-    op.create_index("uq_users_mobile_hash", "users", ["mobile_hash"], unique=True)
+    op.create_index(
+        "uq_users_org_mobile_hash", "users", ["org_id", "mobile_hash"], unique=True
+    )
+    op.create_index("ix_users_site_id", "users", ["site_id"], unique=False)
     op.create_index("ix_users_org_status", "users", ["org_id", "status"], unique=False)
 
     op.create_table(
@@ -109,8 +113,27 @@ def upgrade() -> None:
     )
     op.create_index("ix_user_identities_user_id", "user_identities", ["user_id"], unique=False)
 
+    op.execute(
+        """
+        CREATE FUNCTION set_updated_at() RETURNS trigger AS $$
+        BEGIN
+            NEW.updated_at = clock_timestamp();
+            RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+    )
+    for table in ("users", "user_sites", "user_identities"):
+        op.execute(
+            f"CREATE TRIGGER trg_{table}_updated_at BEFORE UPDATE ON {table}"
+            " FOR EACH ROW EXECUTE FUNCTION set_updated_at()"
+        )
+
 
 def downgrade() -> None:
+    for table in ("users", "user_sites", "user_identities"):
+        op.execute(f"DROP TRIGGER IF EXISTS trg_{table}_updated_at ON {table}")
+    op.execute("DROP FUNCTION IF EXISTS set_updated_at()")
     op.drop_index("ix_user_identities_user_id", table_name="user_identities")
     op.drop_table("user_identities")
     op.drop_index("ix_user_sites_site_id", table_name="user_sites")
@@ -118,6 +141,7 @@ def downgrade() -> None:
     op.drop_index("uq_user_sites_primary_active", table_name="user_sites")
     op.drop_table("user_sites")
     op.drop_index("ix_users_org_status", table_name="users")
-    op.drop_index("uq_users_mobile_hash", table_name="users")
+    op.drop_index("ix_users_site_id", table_name="users")
+    op.drop_index("uq_users_org_mobile_hash", table_name="users")
     op.drop_index("uq_users_login_name", table_name="users")
     op.drop_table("users")
